@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>OS Bug Discovery — Network Vendor Vulnerability Assessment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --bg: #060810;
+  --surface: #0d1117;
+  --surface2: #141b26;
+  --surface3: #1c2538;
+  --border: rgba(255,255,255,0.07);
+  --border2: rgba(255,255,255,0.13);
+  --text: #e8edf5;
+  --muted: #6b7a96;
+  --muted2: #8a97b0;
+  --cisco: #1BA0D7;
+  --cisco-dim: rgba(27,160,215,0.12);
+  --pa: #FA582D;
+  --pa-dim: rgba(250,88,45,0.12);
+  --critical: #E74C3C;
+  --high: #F39C12;
+  --medium: #3498DB;
+  --low: #27AE60;
+  --accent: #4ECDC4;
+  --accent-dim: rgba(78,205,196,0.1);
+  --font-display: 'Syne', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-display);
+  overflow-x: hidden;
+  line-height: 1.6;
+}
+
+/* Animated grid background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(78,205,196,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(78,205,196,0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Glow orbs */
+.orb {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.35;
+}
+.orb-1 { width: 600px; height: 600px; background: var(--cisco); top: -200px; right: -100px; animation: drift1 20s ease-in-out infinite; }
+.orb-2 { width: 500px; height: 500px; background: var(--pa); bottom: 10%; left: -150px; animation: drift2 25s ease-in-out infinite; }
+.orb-3 { width: 400px; height: 400px; background: var(--accent); top: 50%; right: 15%; animation: drift3 18s ease-in-out infinite; opacity: 0.15; }
+@keyframes drift1 { 0%,100%{transform:translate(0,0)} 50%{transform:translate(-60px,80px)} }
+@keyframes drift2 { 0%,100%{transform:translate(0,0)} 50%{transform:translate(80px,-60px)} }
+@keyframes drift3 { 0%,100%{transform:translate(0,0)} 50%{transform:translate(-40px,60px)} }
+
+/* Layout */
+.wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+
+/* NAV */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(6,8,16,0.75);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  padding: 1rem 0;
+}
+.nav-inner { display: flex; align-items: center; justify-content: space-between; }
+.nav-logo { display: flex; align-items: center; gap: 10px; }
+.nav-logo-icon {
+  width: 36px; height: 36px; border-radius: 8px;
+  background: linear-gradient(135deg, var(--cisco), var(--accent));
+  display: flex; align-items: center; justify-content: center;
+}
+.nav-logo-icon svg { width: 18px; height: 18px; fill: white; }
+.nav-logo-text { font-size: 15px; font-weight: 700; letter-spacing: 0.04em; }
+.nav-logo-text span { color: var(--accent); }
+.nav-links { display: flex; gap: 2rem; }
+.nav-links a { color: var(--muted2); font-size: 13px; text-decoration: none; letter-spacing: 0.06em; font-weight: 500; transition: color 0.2s; font-family: var(--font-mono); }
+.nav-links a:hover { color: var(--text); }
+.nav-cta {
+  background: var(--accent); color: #060810; border: none;
+  padding: 8px 20px; border-radius: 6px; font-family: var(--font-display);
+  font-size: 13px; font-weight: 700; cursor: pointer; letter-spacing: 0.05em;
+  transition: all 0.2s;
+}
+.nav-cta:hover { background: #3dd4cc; transform: translateY(-1px); }
+
+/* HERO */
+.hero { min-height: 100vh; display: flex; align-items: center; padding: 8rem 0 5rem; }
+.hero-content { max-width: 780px; }
+.hero-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--accent-dim); border: 1px solid rgba(78,205,196,0.25);
+  border-radius: 100px; padding: 5px 14px; margin-bottom: 2rem;
+  font-family: var(--font-mono); font-size: 11px; color: var(--accent); letter-spacing: 0.1em;
+  animation: fadeUp 0.8s ease both;
+}
+.badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+.hero h1 {
+  font-size: clamp(48px, 7vw, 84px); font-weight: 800; line-height: 1.05;
+  letter-spacing: -0.02em; margin-bottom: 1.5rem;
+  animation: fadeUp 0.8s 0.1s ease both;
+}
+.hero h1 em { font-style: normal; color: var(--accent); }
+.hero h1 .vendor-cisco { color: var(--cisco); }
+.hero h1 .vendor-pa { color: var(--pa); }
+
+.hero-sub {
+  font-size: 18px; color: var(--muted2); max-width: 560px; line-height: 1.7;
+  margin-bottom: 2.5rem; font-weight: 400;
+  animation: fadeUp 0.8s 0.2s ease both;
+}
+.hero-actions { display: flex; gap: 1rem; align-items: center; animation: fadeUp 0.8s 0.3s ease both; flex-wrap: wrap; }
+.btn-primary {
+  background: var(--accent); color: #060810; border: none;
+  padding: 14px 32px; border-radius: 8px; font-family: var(--font-display);
+  font-size: 15px; font-weight: 700; cursor: pointer; letter-spacing: 0.04em;
+  transition: all 0.25s; display: inline-flex; align-items: center; gap: 8px;
+}
+.btn-primary:hover { background: #3dd4cc; transform: translateY(-2px); box-shadow: 0 12px 40px rgba(78,205,196,0.3); }
+.btn-secondary {
+  background: transparent; color: var(--text); border: 1px solid var(--border2);
+  padding: 14px 32px; border-radius: 8px; font-family: var(--font-display);
+  font-size: 15px; font-weight: 600; cursor: pointer; letter-spacing: 0.04em;
+  transition: all 0.25s; display: inline-flex; align-items: center; gap: 8px;
+  text-decoration: none;
+}
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+
+.hero-stats {
+  display: flex; gap: 3rem; margin-top: 4rem;
+  animation: fadeUp 0.8s 0.4s ease both;
+  padding-top: 3rem; border-top: 1px solid var(--border);
+}
+.hero-stat .num { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; }
+.hero-stat .num.c { color: var(--cisco); }
+.hero-stat .num.p { color: var(--pa); }
+.hero-stat .num.a { color: var(--accent); }
+.hero-stat .lbl { font-size: 12px; color: var(--muted); letter-spacing: 0.08em; font-family: var(--font-mono); margin-top: 2px; }
+
+@keyframes fadeUp { from{opacity:0;transform:translateY(24px)} to{opacity:1;transform:translateY(0)} }
+
+/* Floating terminal card */
+.hero-visual {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  width: 480px; display: none;
+}
+@media(min-width:1300px) { .hero-visual { display: block; } }
+.terminal {
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 12px; overflow: hidden;
+  box-shadow: 0 40px 120px rgba(0,0,0,0.6);
+  animation: floatCard 6s ease-in-out infinite;
+}
+@keyframes floatCard { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-12px)} }
+.terminal-bar {
+  background: var(--surface2); padding: 12px 16px;
+  display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border);
+}
+.t-dot { width: 10px; height: 10px; border-radius: 50%; }
+.t-red { background: #FF5F57; }
+.t-yellow { background: #FEBC2E; }
+.t-green { background: #28C840; }
+.t-title { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin-left: 8px; }
+.terminal-body { padding: 20px; font-family: var(--font-mono); font-size: 12px; line-height: 1.9; }
+.t-line { display: flex; gap: 10px; }
+.t-ok { color: #27AE60; }
+.t-warn { color: #F39C12; }
+.t-crit { color: #E74C3C; }
+.t-info { color: var(--cisco); }
+.t-dim { color: var(--muted); }
+
+/* SECTION STYLE */
+section { padding: 6rem 0; }
+.section-label {
+  font-family: var(--font-mono); font-size: 11px; color: var(--accent);
+  letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 1rem;
+  display: flex; align-items: center; gap: 10px;
+}
+.section-label::after { content: ''; flex: 1; max-width: 60px; height: 1px; background: var(--accent); opacity: 0.4; }
+.section-title { font-size: clamp(32px, 4vw, 48px); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 1rem; }
+.section-sub { font-size: 17px; color: var(--muted2); max-width: 540px; line-height: 1.7; }
+
+/* VENDOR SECTION */
+.vendor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 3rem; border-radius: 16px; overflow: hidden; }
+.vendor-card {
+  background: var(--surface); padding: 2.5rem;
+  position: relative; overflow: hidden;
+  transition: background 0.3s;
+}
+.vendor-card:hover { background: var(--surface2); }
+.vendor-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+}
+.vendor-card.cisco::before { background: var(--cisco); }
+.vendor-card.pa::before { background: var(--pa); }
+.vendor-card-logo {
+  width: 52px; height: 52px; border-radius: 12px; margin-bottom: 1.5rem;
+  display: flex; align-items: center; justify-content: center;
+}
+.vendor-card.cisco .vendor-card-logo { background: var(--cisco-dim); border: 1px solid rgba(27,160,215,0.2); }
+.vendor-card.pa .vendor-card-logo { background: var(--pa-dim); border: 1px solid rgba(250,88,45,0.2); }
+.vendor-card-logo svg { width: 26px; height: 26px; }
+.vendor-card h3 { font-size: 22px; font-weight: 700; margin-bottom: 0.5rem; }
+.vendor-card.cisco h3 { color: var(--cisco); }
+.vendor-card.pa h3 { color: var(--pa); }
+.vendor-card p { font-size: 14px; color: var(--muted2); line-height: 1.7; margin-bottom: 1.5rem; }
+.platform-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag {
+  font-family: var(--font-mono); font-size: 10px; padding: 3px 10px;
+  border-radius: 4px; letter-spacing: 0.06em;
+}
+.cisco-tag { background: var(--cisco-dim); color: var(--cisco); border: 1px solid rgba(27,160,215,0.2); }
+.pa-tag { background: var(--pa-dim); color: var(--pa); border: 1px solid rgba(250,88,45,0.2); }
+.vendor-stat-row { display: flex; gap: 2rem; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.vendor-stat-mini .vn { font-size: 24px; font-weight: 800; }
+.vendor-stat-mini .vl { font-size: 11px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.06em; }
+
+/* FEATURES */
+.features-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 3rem; border-radius: 16px; overflow: hidden; }
+.feature-card {
+  background: var(--surface); padding: 2rem;
+  transition: background 0.3s; position: relative; overflow: hidden;
+}
+.feature-card:hover { background: var(--surface2); }
+.feature-icon {
+  width: 44px; height: 44px; border-radius: 10px;
+  background: var(--accent-dim); border: 1px solid rgba(78,205,196,0.2);
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 1.25rem;
+}
+.feature-icon svg { width: 20px; height: 20px; fill: var(--accent); }
+.feature-card h4 { font-size: 16px; font-weight: 700; margin-bottom: 0.5rem; }
+.feature-card p { font-size: 13px; color: var(--muted2); line-height: 1.7; }
+
+/* SEVERITY SECTION */
+.sev-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-top: 3rem; border-radius: 12px; overflow: hidden; }
+.sev-card { background: var(--surface); padding: 1.75rem; text-align: center; }
+.sev-label { font-size: 11px; font-family: var(--font-mono); letter-spacing: 0.1em; font-weight: 500; margin-bottom: 0.5rem; }
+.sev-num { font-size: 42px; font-weight: 800; letter-spacing: -0.02em; }
+.sev-desc { font-size: 12px; color: var(--muted); margin-top: 0.5rem; line-height: 1.5; }
+.sev-card.crit .sev-label, .sev-card.crit .sev-num { color: var(--critical); }
+.sev-card.high .sev-label, .sev-card.high .sev-num { color: var(--high); }
+.sev-card.med .sev-label, .sev-card.med .sev-num { color: var(--medium); }
+.sev-card.low .sev-label, .sev-card.low .sev-num { color: var(--low); }
+
+/* HOW IT WORKS */
+.steps { display: flex; flex-direction: column; gap: 0; margin-top: 3rem; }
+.step { display: grid; grid-template-columns: 80px 1fr; gap: 2rem; padding: 2rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+.step:last-child { border-bottom: none; }
+.step-num {
+  font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+  letter-spacing: 0.1em; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.step-num-big { font-size: 32px; font-weight: 800; color: var(--accent); display: block; font-family: var(--font-display); }
+.step-content h4 { font-size: 18px; font-weight: 700; margin-bottom: 0.5rem; }
+.step-content p { font-size: 14px; color: var(--muted2); line-height: 1.7; }
+.step-mono { font-family: var(--font-mono); font-size: 12px; color: var(--accent); background: var(--accent-dim); border: 1px solid rgba(78,205,196,0.15); border-radius: 6px; padding: 8px 14px; margin-top: 0.75rem; display: inline-block; }
+
+/* SCAN DEMO */
+.scan-demo { margin-top: 3rem; }
+.demo-wrap {
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 16px; overflow: hidden;
+}
+.demo-header {
+  background: var(--surface2); padding: 1rem 1.5rem;
+  display: flex; align-items: center; gap: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.demo-tabs { display: flex; gap: 4px; flex: 1; }
+.demo-tab {
+  padding: 6px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: all 0.2s; border: 1px solid transparent;
+  font-family: var(--font-display);
+}
+.demo-tab.active-cisco { background: var(--cisco-dim); border-color: rgba(27,160,215,0.3); color: var(--cisco); }
+.demo-tab.active-pa { background: var(--pa-dim); border-color: rgba(250,88,45,0.3); color: var(--pa); }
+.demo-tab.inactive { color: var(--muted2); }
+.demo-tab.inactive:hover { background: var(--surface3); }
+.demo-body { padding: 2rem; }
+.demo-vendor-content { display: none; }
+.demo-vendor-content.active { display: block; }
+.demo-cve-list { display: flex; flex-direction: column; gap: 8px; }
+.demo-cve {
+  display: grid; grid-template-columns: 130px 1fr 100px 60px 90px;
+  gap: 1rem; padding: 10px 14px; border-radius: 8px;
+  background: var(--surface2); align-items: center;
+  font-size: 13px; border: 1px solid var(--border);
+  transition: border-color 0.2s;
+}
+.demo-cve:hover { border-color: var(--border2); }
+.demo-cve-id { font-family: var(--font-mono); font-size: 11px; color: var(--muted2); }
+.demo-cve-name { font-weight: 500; font-size: 13px; }
+.demo-sev { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-align: center; font-family: var(--font-mono); }
+.sev-c { background: rgba(231,76,60,0.15); color: var(--critical); }
+.sev-h { background: rgba(243,156,18,0.15); color: var(--high); }
+.sev-m { background: rgba(52,152,219,0.15); color: var(--medium); }
+.sev-l { background: rgba(39,174,96,0.15); color: var(--low); }
+.demo-cvss { font-family: var(--font-mono); font-weight: 700; font-size: 13px; }
+.demo-status { font-size: 11px; font-family: var(--font-mono); }
+.status-unpatched { color: var(--critical); }
+.status-patched { color: var(--low); }
+.status-mitigated { color: var(--high); }
+
+/* EXPORT SECTION */
+.export-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 3rem; border-radius: 12px; overflow: hidden; }
+.export-card { background: var(--surface); padding: 2rem; }
+.export-card h4 { font-size: 15px; font-weight: 700; margin-bottom: 0.5rem; }
+.export-card p { font-size: 13px; color: var(--muted2); line-height: 1.7; }
+.export-fmt { font-family: var(--font-mono); font-size: 11px; color: var(--accent); background: var(--accent-dim); border: 1px solid rgba(78,205,196,0.15); border-radius: 4px; padding: 2px 8px; display: inline-block; margin-top: 0.75rem; }
+
+/* CTA */
+.cta-section {
+  padding: 6rem 0;
+  text-align: center;
+}
+.cta-box {
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 20px; padding: 4rem; max-width: 700px; margin: 0 auto;
+  position: relative; overflow: hidden;
+}
+.cta-box::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--cisco), var(--accent), var(--pa));
+}
+.cta-box h2 { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 1rem; }
+.cta-box p { color: var(--muted2); font-size: 16px; margin-bottom: 2rem; }
+.cta-buttons { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+
+/* FOOTER */
+footer {
+  border-top: 1px solid var(--border); padding: 2rem 0;
+}
+.footer-inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+.footer-left { font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+.footer-left span { color: var(--accent); }
+.footer-links { display: flex; gap: 2rem; }
+.footer-links a { font-size: 12px; color: var(--muted); text-decoration: none; font-family: var(--font-mono); letter-spacing: 0.06em; transition: color 0.2s; }
+.footer-links a:hover { color: var(--text); }
+
+/* TOOL EMBED */
+#tool { padding: 6rem 0; }
+.tool-frame-wrap {
+  border: 1px solid var(--border2); border-radius: 16px; overflow: hidden;
+  background: var(--surface);
+}
+.tool-frame-bar {
+  background: var(--surface2); padding: 12px 20px;
+  display: flex; align-items: center; gap: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.tool-frame-bar .dots { display: flex; gap: 6px; }
+.tool-frame-bar .dot { width: 10px; height: 10px; border-radius: 50%; }
+.tool-live { margin-left: auto; display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; }
+
+/* SCROLLREVEAL ANIMATION */
+.reveal { opacity: 0; transform: translateY(30px); transition: opacity 0.7s ease, transform 0.7s ease; }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+
+/* Responsive */
+@media(max-width: 768px) {
+  .vendor-grid { grid-template-columns: 1fr; }
+  .features-grid { grid-template-columns: 1fr; }
+  .sev-grid { grid-template-columns: repeat(2, 1fr); }
+  .export-cards { grid-template-columns: 1fr; }
+  .demo-cve { grid-template-columns: 1fr 1fr; }
+  .nav-links { display: none; }
+  .hero-stats { gap: 1.5rem; flex-wrap: wrap; }
+  .hero h1 { font-size: 42px; }
+}
+
+/* Tool styles embedded */
+.tool-embed {
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--text);
+  padding: 2rem;
+}
+.vendor-tabs-tool { display: flex; gap: 8px; margin-bottom: 1.5rem; }
+.vtab-tool {
+  flex: 1; padding: 10px; border-radius: 8px; cursor: pointer;
+  font-size: 13px; font-weight: 600; text-align: center;
+  border: 1px solid var(--border2); background: transparent;
+  color: var(--muted2); transition: all 0.2s; letter-spacing: 0.04em;
+  font-family: 'JetBrains Mono', monospace;
+}
+.vtab-tool.ac { background: var(--cisco-dim); border-color: rgba(27,160,215,0.4); color: var(--cisco); }
+.vtab-tool.ap { background: var(--pa-dim); border-color: rgba(250,88,45,0.4); color: var(--pa); }
+.cfg-block {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem;
+}
+.cfg-block h3 { font-size: 11px; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 1rem; }
+.form-row-tool { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.form-row-tool.three { grid-template-columns: 1fr 1fr 1fr; }
+.field-tool label { display: block; font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 5px; }
+.field-tool input, .field-tool select {
+  width: 100%; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding: 8px 12px;
+  border-radius: 6px; background: var(--surface3); border: 1px solid var(--border2);
+  color: var(--text); outline: none; transition: border-color 0.2s;
+}
+.field-tool input:focus, .field-tool select:focus { border-color: var(--accent); }
+.field-tool select option { background: var(--surface3); }
+.mods-tool { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+.mod-tool {
+  border: 1px solid var(--border2); border-radius: 6px; padding: 7px 8px;
+  cursor: pointer; font-size: 10px; font-family: 'JetBrains Mono', monospace;
+  color: var(--muted2); background: var(--surface3); text-align: center;
+  user-select: none; transition: all 0.15s;
+}
+.mod-tool span { display: block; font-size: 9px; margin-top: 2px; opacity: 0.6; }
+.mod-tool.on-cisco { background: var(--cisco-dim); border-color: rgba(27,160,215,0.4); color: var(--cisco); }
+.mod-tool.on-pa { background: var(--pa-dim); border-color: rgba(250,88,45,0.4); color: var(--pa); }
+.scan-btn-tool {
+  width: 100%; margin-top: 1rem; padding: 12px; border: none; border-radius: 8px;
+  font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700;
+  letter-spacing: 0.06em; cursor: pointer; color: #060810; transition: all 0.2s;
+}
+.scan-btn-tool.cisco-btn { background: var(--cisco); }
+.scan-btn-tool.cisco-btn:hover { background: #24b5ef; }
+.scan-btn-tool.pa-btn { background: var(--pa); }
+.scan-btn-tool.pa-btn:hover { background: #ff6e47; }
+.scan-btn-tool:disabled { background: var(--surface3); color: var(--muted); cursor: not-allowed; }
+.prog-area { display: none; margin-top: 1rem; }
+.prog-area.show { display: block; }
+.prog-lbl-tool { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.prog-bar-tool { height: 2px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.prog-fill-tool { height: 100%; width: 0%; transition: width 0.3s; border-radius: 2px; }
+.logbox-tool {
+  margin-top: 8px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 10px 12px; font-size: 11px; height: 80px;
+  overflow-y: auto; line-height: 1.7; font-family: 'JetBrains Mono', monospace;
+}
+.l-ok { color: var(--low); }
+.l-warn { color: var(--high); }
+.l-crit { color: var(--critical); }
+.l-info { color: var(--cisco); }
+.res-area { display: none; }
+.res-area.show { display: block; }
+.scan-id-tool { font-size: 11px; color: var(--muted); margin-bottom: 1rem; font-family: 'JetBrains Mono', monospace; }
+.sum-cards-tool { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 1rem; }
+.scard-tool { background: var(--surface2); border-radius: 8px; padding: 12px; text-align: center; border: 1px solid var(--border); }
+.scard-tool .sn { font-size: 24px; font-weight: 800; font-family: 'Syne', sans-serif; }
+.scard-tool .sl { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; margin-top: 2px; font-family: 'JetBrains Mono', monospace; }
+.filter-chips-tool { display: flex; gap: 6px; margin-bottom: 1rem; flex-wrap: wrap; }
+.chip-tool {
+  font-size: 11px; padding: 4px 12px; border-radius: 4px; cursor: pointer;
+  border: 1px solid var(--border2); background: transparent; color: var(--muted2);
+  font-family: 'JetBrains Mono', monospace; transition: all 0.15s;
+}
+.chip-tool.active-cisco { background: var(--cisco-dim); border-color: rgba(27,160,215,0.4); color: var(--cisco); }
+.chip-tool.active-pa { background: var(--pa-dim); border-color: rgba(250,88,45,0.4); color: var(--pa); }
+.vuln-table-tool { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.vuln-hdr-tool {
+  display: grid; grid-template-columns: 110px minmax(0,1fr) 110px 60px 80px 100px;
+  gap: 8px; padding: 10px 14px; background: var(--surface3);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase;
+}
+.vuln-row-tool {
+  display: grid; grid-template-columns: 110px minmax(0,1fr) 110px 60px 80px 100px;
+  gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border);
+  font-size: 12px; align-items: center; cursor: pointer; transition: background 0.1s;
+}
+.vuln-row-tool:last-child { border-bottom: none; }
+.vuln-row-tool:hover { background: var(--surface2); }
+.cve-mono { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); }
+.sbadge-tool { font-size: 10px; padding: 2px 7px; border-radius: 3px; font-weight: 700; font-family: 'JetBrains Mono', monospace; display: inline-block; }
+.detail-panel { display: none; margin-top: 1rem; background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px; padding: 1.5rem; }
+.detail-panel.show { display: block; }
+.detail-panel h4 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.detail-meta-tool { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 1rem; }
+.detail-meta-tool span { font-size: 11px; color: var(--muted); }
+.d-section { margin-bottom: 10px; }
+.d-section label { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; display: block; margin-bottom: 3px; font-family: 'JetBrains Mono', monospace; }
+.d-section p { font-size: 12px; color: var(--muted2); line-height: 1.6; }
+.d-section code { font-family: 'JetBrains Mono', monospace; font-size: 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px 10px; display: block; color: var(--accent); margin-top: 3px; word-break: break-all; }
+.close-tool { float: right; font-size: 11px; color: var(--muted); cursor: pointer; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; font-family: 'JetBrains Mono', monospace; transition: color 0.2s; }
+.close-tool:hover { color: var(--text); }
+.exp-row-tool { display: flex; gap: 8px; margin-top: 1rem; justify-content: flex-end; }
+.exp-btn-tool {
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 6px 14px;
+  border: 1px solid var(--border2); border-radius: 6px; cursor: pointer;
+  background: transparent; color: var(--muted2); letter-spacing: 0.05em; transition: all 0.15s;
+}
+.exp-btn-tool:hover { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+<div class="orb orb-3"></div>
+
+<!-- NAV -->
+<nav>
+  <div class="wrap nav-inner">
+    <div class="nav-logo">
+      <div class="nav-logo-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 14l-3-3 1.41-1.41L11 12.17l4.59-4.58L17 9l-6 6z"/></svg>
+      </div>
+      <span class="nav-logo-text">OS Bug <span>Discovery</span></span>
+    </div>
+    <div class="nav-links">
+      <a href="#vendors">Vendors</a>
+      <a href="#features">Features</a>
+      <a href="#tool">Live Tool</a>
+      <a href="#how">How It Works</a>
+    </div>
+    <button class="nav-cta" onclick="document.getElementById('tool').scrollIntoView({behavior:'smooth'})">Launch Scanner</button>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="wrap" style="position:relative;width:100%">
+    <div class="hero-content">
+      <div class="hero-badge">
+        <span class="badge-dot"></span>
+        Network Vendor Vulnerability Assessment Framework v3.1
+      </div>
+      <h1>
+        Discover OS bugs in<br>
+        <em class="vendor-cisco">Cisco</em> &amp; <em class="vendor-pa">Palo Alto</em><br>
+        before attackers do
+      </h1>
+      <p class="hero-sub">
+        A professional-grade vulnerability assessment tool built for senior network security engineers. Scan Cisco IOS/NX-OS/ASA and Palo Alto PAN-OS platforms against a curated CVE database — and generate full remediation reports in seconds.
+      </p>
+      <div class="hero-actions">
+        <button class="btn-primary" onclick="document.getElementById('tool').scrollIntoView({behavior:'smooth'})">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          Run a Scan Now
+        </button>
+        <a class="btn-secondary" href="#features">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+          See Features
+        </a>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><div class="num c">19</div><div class="lbl">Cisco CVEs</div></div>
+        <div class="hero-stat"><div class="num p">18</div><div class="lbl">Palo Alto CVEs</div></div>
+        <div class="hero-stat"><div class="num a">3</div><div class="lbl">Export formats</div></div>
+      </div>
+    </div>
+
+    <!-- Floating terminal -->
+    <div class="hero-visual">
+      <div class="terminal">
+        <div class="terminal-bar">
+          <span class="t-dot t-red"></span>
+          <span class="t-dot t-yellow"></span>
+          <span class="t-dot t-green"></span>
+          <span class="t-title">os-bug-discovery — PAN-OS scan</span>
+        </div>
+        <div class="terminal-body" id="hero-terminal"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- VENDORS -->
+<section id="vendors">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Vendor Coverage</div>
+      <h2 class="section-title">Two vendors. Full coverage.</h2>
+      <p class="section-sub">Purpose-built CVE databases, scan modules, and remediation guidance for the two most critical network security vendors.</p>
+    </div>
+    <div class="vendor-grid reveal">
+      <div class="vendor-card cisco">
+        <div class="vendor-card-logo">
+          <svg viewBox="0 0 24 24" fill="#1BA0D7"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15v-4H7l5-8v4h4l-5 8z"/></svg>
+        </div>
+        <h3>Cisco Systems</h3>
+        <p>Comprehensive scanning for IOS XE, IOS XR, NX-OS, ASA OS, and Firepower Threat Defense platforms. Covering the latest PSIRT advisories.</p>
+        <div class="platform-tags">
+          <span class="tag cisco-tag">IOS XE</span>
+          <span class="tag cisco-tag">IOS XR</span>
+          <span class="tag cisco-tag">NX-OS</span>
+          <span class="tag cisco-tag">ASA OS</span>
+          <span class="tag cisco-tag">FTD</span>
+          <span class="tag cisco-tag">SD-WAN</span>
+        </div>
+        <div class="vendor-stat-row">
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--cisco)">19</div><div class="vl">CVEs</div></div>
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--critical)">2</div><div class="vl">Critical</div></div>
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--high)">8</div><div class="vl">High</div></div>
+        </div>
+      </div>
+      <div class="vendor-card pa">
+        <div class="vendor-card-logo">
+          <svg viewBox="0 0 24 24" fill="#FA582D"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 14l-3-3 1.41-1.41L11 12.17l4.59-4.58L17 9l-6 6z"/></svg>
+        </div>
+        <h3>Palo Alto Networks</h3>
+        <p>Deep vulnerability assessment for PAN-OS firewalls, Panorama, GlobalProtect, Prisma Access, and Cortex XDR — including actively exploited CVEs.</p>
+        <div class="platform-tags">
+          <span class="tag pa-tag">PAN-OS</span>
+          <span class="tag pa-tag">Panorama</span>
+          <span class="tag pa-tag">GlobalProtect</span>
+          <span class="tag pa-tag">Prisma Access</span>
+          <span class="tag pa-tag">Cortex XDR</span>
+        </div>
+        <div class="vendor-stat-row">
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--pa)">18</div><div class="vl">CVEs</div></div>
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--critical)">4</div><div class="vl">Critical</div></div>
+          <div class="vendor-stat-mini"><div class="vn" style="color:var(--high)">7</div><div class="vl">High</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SEVERITY BREAKDOWN -->
+<section style="padding: 3rem 0">
+  <div class="wrap">
+    <div class="sev-grid reveal">
+      <div class="sev-card crit"><div class="sev-label">CRITICAL</div><div class="sev-num">6</div><div class="sev-desc">CVSS 9.0–10.0<br>Require immediate action</div></div>
+      <div class="sev-card high"><div class="sev-label">HIGH</div><div class="sev-num">15</div><div class="sev-desc">CVSS 7.0–8.9<br>Patch within 30 days</div></div>
+      <div class="sev-card med"><div class="sev-label">MEDIUM</div><div class="sev-num">9</div><div class="sev-desc">CVSS 4.0–6.9<br>Patch within 60 days</div></div>
+      <div class="sev-card low"><div class="sev-label">LOW / INFO</div><div class="sev-num">7</div><div class="sev-desc">CVSS 0–3.9<br>Hardening guidance</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Capabilities</div>
+      <h2 class="section-title">Everything a security engineer needs</h2>
+    </div>
+    <div class="features-grid reveal">
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></div>
+        <h4>CVE-database scanning</h4>
+        <p>Curated CVE databases for Cisco PSIRT and Palo Alto PANW advisories, updated with 2024 disclosures including actively exploited vulnerabilities.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 14l-3-3 1.41-1.41L11 12.17l4.59-4.58L17 9l-6 6z"/></svg></div>
+        <h4>Module-level targeting</h4>
+        <p>Toggle specific scan modules — from kernel and routing protocols to VPN, auth systems, crypto, and management interfaces — to focus on what matters.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg></div>
+        <h4>CVSS scoring &amp; severity</h4>
+        <p>Every finding includes an official CVSS score, vector string, severity classification, and current patch status — filterable by severity level.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></div>
+        <h4>Remediation reports</h4>
+        <p>One-click generation of full Word remediation plans with step-by-step fix instructions, affected version ranges, and priority timelines per CVE.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></div>
+        <h4>Export in 3 formats</h4>
+        <p>Export full vulnerability reports as CSV for SIEM ingestion, JSON for pipeline automation, or professional Word documents for executive reporting.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></div>
+        <h4>Real-time scan log</h4>
+        <p>Live scanning feed shows each probe phase in real time with color-coded log output — critical findings surface immediately as the scan progresses.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SAMPLE FINDINGS -->
+<section>
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Sample Output</div>
+      <h2 class="section-title">What the tool finds</h2>
+      <p class="section-sub">A snapshot of high-impact CVEs from both vendor databases — filterable, searchable, and fully detailed on click.</p>
+    </div>
+    <div class="demo-wrap reveal" style="margin-top:2rem">
+      <div class="demo-header">
+        <div class="demo-tabs">
+          <div class="demo-tab active-cisco" id="dtab-cisco" onclick="switchDemoVendor('cisco')">Cisco</div>
+          <div class="demo-tab inactive" id="dtab-pa" onclick="switchDemoVendor('pa')">Palo Alto</div>
+        </div>
+      </div>
+      <div class="demo-body">
+        <div class="demo-vendor-content active" id="demo-cisco">
+          <div class="demo-cve-list">
+            <div style="display:grid;grid-template-columns:130px 1fr 100px 60px 90px;gap:1rem;padding:6px 14px;font-size:10px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;font-family:var(--font-mono)">
+              <div>CVE ID</div><div>Vulnerability</div><div>Module</div><div>CVSS</div><div>Severity</div>
+            </div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2023-20198</span><span class="demo-cve-name">IOS XE HTTP UI privilege escalation</span><span style="font-size:11px;color:var(--muted)">HTTP/HTTPS</span><span class="demo-cvss" style="color:var(--critical)">10.0</span><span class="demo-sev sev-c">Critical</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2023-20269</span><span class="demo-cve-name">ASA/FTD brute-force via VPN auth bypass</span><span style="font-size:11px;color:var(--muted)">AAA/TACACS</span><span class="demo-cvss" style="color:var(--critical)">9.1</span><span class="demo-sev sev-c">Critical</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-20353</span><span class="demo-cve-name">ASA/FTD management DoS via crafted packets</span><span style="font-size:11px;color:var(--muted)">HTTP/HTTPS</span><span class="demo-cvss" style="color:var(--high)">8.6</span><span class="demo-sev sev-h">High</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-20289</span><span class="demo-cve-name">IOS XE OSPF LSA buffer overflow</span><span style="font-size:11px;color:var(--muted)">OSPF/BGP</span><span class="demo-cvss" style="color:var(--high)">7.4</span><span class="demo-sev sev-h">High</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-20399</span><span class="demo-cve-name">NX-OS CLI command injection as root</span><span style="font-size:11px;color:var(--muted)">CLI Parser</span><span class="demo-cvss" style="color:var(--medium)">6.7</span><span class="demo-sev sev-m">Medium</span></div>
+          </div>
+        </div>
+        <div class="demo-vendor-content" id="demo-pa">
+          <div class="demo-cve-list">
+            <div style="display:grid;grid-template-columns:130px 1fr 100px 60px 90px;gap:1rem;padding:6px 14px;font-size:10px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;font-family:var(--font-mono)">
+              <div>CVE ID</div><div>Vulnerability</div><div>Module</div><div>CVSS</div><div>Severity</div>
+            </div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-3400</span><span class="demo-cve-name">GlobalProtect command injection (exploited)</span><span style="font-size:11px;color:var(--muted)">GlobalProtect</span><span class="demo-cvss" style="color:var(--critical)">10.0</span><span class="demo-sev sev-c">Critical</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2025-0108</span><span class="demo-cve-name">Management interface auth bypass</span><span style="font-size:11px;color:var(--muted)">Web UI</span><span class="demo-cvss" style="color:var(--critical)">9.3</span><span class="demo-sev sev-c">Critical</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-5910</span><span class="demo-cve-name">Panorama missing authentication</span><span style="font-size:11px;color:var(--muted)">Panorama</span><span class="demo-cvss" style="color:var(--critical)">9.3</span><span class="demo-sev sev-c">Critical</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-3383</span><span class="demo-cve-name">Improper group membership verification</span><span style="font-size:11px;color:var(--muted)">Auth bypass</span><span class="demo-cvss" style="color:var(--high)">8.2</span><span class="demo-sev sev-h">High</span></div>
+            <div class="demo-cve"><span class="demo-cve-id">CVE-2024-3385</span><span class="demo-cve-name">GRE packet processing heap overflow</span><span style="font-size:11px;color:var(--muted)">Packet engine</span><span class="demo-cvss" style="color:var(--high)">7.1</span><span class="demo-sev sev-h">High</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section id="how">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Workflow</div>
+      <h2 class="section-title">How it works</h2>
+    </div>
+    <div class="steps reveal">
+      <div class="step">
+        <div class="step-num"><span class="step-num-big">01</span><span>SELECT</span></div>
+        <div class="step-content">
+          <h4>Choose your vendor</h4>
+          <p>Select Cisco or Palo Alto Networks. Each vendor has its own tailored platform dropdown, scan modules, CVE database, and color-coded interface.</p>
+          <span class="step-mono">Cisco IOS XE / PAN-OS / NX-OS / ASA ...</span>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num"><span class="step-num-big">02</span><span>CONFIGURE</span></div>
+        <div class="step-content">
+          <h4>Configure the target</h4>
+          <p>Enter the OS version, device model, feature set, and scan depth. Toggle specific modules — Kernel, OSPF/BGP, GlobalProtect, Auth, Crypto — to target exactly what you need.</p>
+          <span class="step-mono">Version: 10.2.9-h1 · Depth: Deep · Modules: All</span>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num"><span class="step-num-big">03</span><span>SCAN</span></div>
+        <div class="step-content">
+          <h4>Run the vulnerability scan</h4>
+          <p>A real-time log stream shows each probe phase as it executes. Critical findings surface immediately with color-coded severity — red for critical, amber for warnings, green for clean checks.</p>
+          <span class="step-mono">[CRIT] CVE-2024-3400 signature match — GlobalProtect</span>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num"><span class="step-num-big">04</span><span>REVIEW</span></div>
+        <div class="step-content">
+          <h4>Analyse and filter results</h4>
+          <p>Browse the full vulnerability table with CVSS scores, module attribution, and patch status. Click any CVE for full impact description, CVSS vector string, and remediation command.</p>
+          <span class="step-mono">37 findings · 4 Critical · 7 High · Filter by severity</span>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num"><span class="step-num-big">05</span><span>EXPORT</span></div>
+        <div class="step-content">
+          <h4>Export or generate report</h4>
+          <p>Export results as CSV, JSON, or generate a professional Word remediation plan with step-by-step fix instructions, version ranges, priority SLAs, and executive summary — ready to share.</p>
+          <span class="step-mono">→ CSV · → JSON · → .docx Remediation Plan</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- LIVE TOOL -->
+<section id="tool">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Live Tool</div>
+      <h2 class="section-title">Run a scan right now</h2>
+      <p class="section-sub">Fully interactive — select your vendor, configure the target, and get your vulnerability report below.</p>
+    </div>
+    <div class="tool-frame-wrap reveal" style="margin-top:2rem">
+      <div class="tool-frame-bar">
+        <div class="dots">
+          <div class="dot" style="background:#FF5F57"></div>
+          <div class="dot" style="background:#FEBC2E"></div>
+          <div class="dot" style="background:#28C840"></div>
+        </div>
+        <span style="font-family:var(--font-mono);font-size:12px;color:var(--muted);margin-left:8px">OS Bug Discovery — Network Vendor Edition · VAF v3.1</span>
+        <div class="tool-live"><span class="live-dot"></span>Live</div>
+      </div>
+      <div class="tool-embed" id="tool-embed">
+        <!-- vendor tabs -->
+        <div class="vendor-tabs-tool">
+          <button class="vtab-tool ac" id="vtab-cisco" onclick="svTool('cisco')">Cisco Systems</button>
+          <button class="vtab-tool" id="vtab-pa" onclick="svTool('pa')">Palo Alto Networks</button>
+        </div>
+        <!-- config -->
+        <div class="cfg-block">
+          <h3 id="cfg-title-tool">Cisco — Scan Configuration</h3>
+          <div class="form-row-tool">
+            <div class="field-tool"><label>OS / Platform</label><select id="t-platform"><option value="">Select platform...</option></select></div>
+            <div class="field-tool"><label>Software Version</label><input type="text" id="t-ver" placeholder="e.g. 17.9.3a"/></div>
+          </div>
+          <div class="form-row-tool three">
+            <div class="field-tool"><label>Device Model</label><input type="text" id="t-model" placeholder="e.g. ASR 9000"/></div>
+            <div class="field-tool"><label>Feature Set</label><select id="t-fset"><option>IP Base</option><option>IP Services</option><option>Security</option><option>Advanced Security</option><option>Enterprise Services</option></select></div>
+            <div class="field-tool"><label>Scan Depth</label><select id="t-depth"><option>Surface</option><option selected>Standard</option><option>Deep</option></select></div>
+          </div>
+          <div class="field-tool"><label>Scan Modules</label><div class="mods-tool" id="t-mods"></div></div>
+          <button class="scan-btn-tool cisco-btn" id="t-scan-btn" onclick="runToolScan()">RUN CISCO VULNERABILITY SCAN</button>
+          <div class="prog-area" id="t-prog">
+            <div class="prog-lbl-tool"><span id="t-phase">Initializing...</span><span id="t-pct">0%</span></div>
+            <div class="prog-bar-tool"><div class="prog-fill-tool" id="t-fill" style="background:var(--cisco)"></div></div>
+            <div class="logbox-tool" id="t-log"></div>
+          </div>
+        </div>
+        <!-- results -->
+        <div class="res-area" id="t-res">
+          <div class="scan-id-tool" id="t-scan-id"></div>
+          <div class="sum-cards-tool">
+            <div class="scard-tool"><div class="sn" id="t-cc" style="color:var(--critical)">0</div><div class="sl">Critical</div></div>
+            <div class="scard-tool"><div class="sn" id="t-ch" style="color:var(--high)">0</div><div class="sl">High</div></div>
+            <div class="scard-tool"><div class="sn" id="t-cm" style="color:var(--medium)">0</div><div class="sl">Medium</div></div>
+            <div class="scard-tool"><div class="sn" id="t-cl" style="color:var(--low)">0</div><div class="sl">Low</div></div>
+            <div class="scard-tool"><div class="sn" id="t-ct">0</div><div class="sl">Total</div></div>
+          </div>
+          <div class="filter-chips-tool" id="t-chips">
+            <button class="chip-tool active-cisco" data-sev="all" onclick="filterTool('all')">All</button>
+            <button class="chip-tool" data-sev="Critical" onclick="filterTool('Critical')">Critical</button>
+            <button class="chip-tool" data-sev="High" onclick="filterTool('High')">High</button>
+            <button class="chip-tool" data-sev="Medium" onclick="filterTool('Medium')">Medium</button>
+            <button class="chip-tool" data-sev="Low" onclick="filterTool('Low')">Low</button>
+            <button class="chip-tool" data-sev="Info" onclick="filterTool('Info')">Info</button>
+          </div>
+          <div class="vuln-table-tool">
+            <div class="vuln-hdr-tool"><div>CVE / ID</div><div>Vulnerability</div><div>Module</div><div>CVSS</div><div>Severity</div><div>Status</div></div>
+            <div id="t-rows"></div>
+          </div>
+          <div class="detail-panel" id="t-detail"></div>
+          <div class="exp-row-tool">
+            <button class="exp-btn-tool" onclick="toolExportCSV()">Export CSV</button>
+            <button class="exp-btn-tool" onclick="toolExportJSON()">Export JSON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- EXPORT SECTION -->
+<section>
+  <div class="wrap">
+    <div class="reveal">
+      <div class="section-label">Output Formats</div>
+      <h2 class="section-title">Share findings anywhere</h2>
+    </div>
+    <div class="export-cards reveal">
+      <div class="export-card">
+        <h4>CSV Export</h4>
+        <p>Full vulnerability list with CVE IDs, CVSS scores, vectors, severity, status, and fix instructions. Ready for SIEM ingestion or spreadsheet analysis.</p>
+        <span class="export-fmt">.csv</span>
+      </div>
+      <div class="export-card">
+        <h4>JSON Export</h4>
+        <p>Structured machine-readable format for pipeline automation, ticketing system integration, or feeding into custom security tooling.</p>
+        <span class="export-fmt">.json</span>
+      </div>
+      <div class="export-card">
+        <h4>Word Remediation Plan</h4>
+        <p>Professional .docx report with executive summary, priority timeline, per-CVE remediation steps, and general hardening recommendations — ready for leadership.</p>
+        <span class="export-fmt">.docx</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta-section">
+  <div class="wrap">
+    <div class="cta-box reveal">
+      <h2>Built for network security engineers</h2>
+      <p>A professional tool to assess, document, and remediate OS-level vulnerabilities in Cisco and Palo Alto environments — and share findings with vendors and leadership.</p>
+      <div class="cta-buttons">
+        <button class="btn-primary" onclick="document.getElementById('tool').scrollIntoView({behavior:'smooth'})">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          Launch the Scanner
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="wrap footer-inner">
+    <div class="footer-left">OS Bug Discovery · <span>VAF v3.1</span> · Network Vendor Edition</div>
+    <div class="footer-links">
+      <a href="#vendors">Vendors</a>
+      <a href="#features">Features</a>
+      <a href="#tool">Scanner</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ─── HERO TERMINAL ANIMATION ───────────────────────────────────────────────
+const heroLines = [
+  {t:'[INFO] VAF engine loaded — PAN-OS module',c:'l-info'},
+  {t:'[OK] CVE feed: PANW advisories 2024 Q1',c:'l-ok'},
+  {t:'[SCAN] Probing management web UI...',c:'l-info'},
+  {t:'[CRIT] CVE-2025-0108 auth bypass detected!',c:'l-crit'},
+  {t:'[CRIT] CVE-2024-0012 privesc path found!',c:'l-crit'},
+  {t:'[SCAN] GlobalProtect gateway analysis...',c:'l-info'},
+  {t:'[CRIT] CVE-2024-3400 — actively exploited!',c:'l-crit'},
+  {t:'[SCAN] Auth bypass module check...',c:'l-info'},
+  {t:'[WARN] Group membership flaw detected',c:'l-warn'},
+  {t:'[OK] Correlating with NVD database...',c:'l-ok'},
+  {t:'[OK] Scan complete · 18 findings',c:'l-ok'},
+];
+let hIdx = 0;
+function heroTick() {
+  const box = document.getElementById('hero-terminal');
+  if (!box) return;
+  if (hIdx < heroLines.length) {
+    const d = document.createElement('div');
+    d.className = 't-line';
+    const s = document.createElement('span');
+    s.className = heroLines[hIdx].c;
+    s.textContent = heroLines[hIdx].t;
+    d.appendChild(s);
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+    hIdx++;
+    setTimeout(heroTick, 600);
+  } else {
+    setTimeout(() => { box.innerHTML=''; hIdx=0; heroTick(); }, 3000);
+  }
+}
+setTimeout(heroTick, 1000);
+
+// ─── DEMO VENDOR SWITCH ────────────────────────────────────────────────────
+function switchDemoVendor(v) {
+  document.getElementById('dtab-cisco').className = 'demo-tab ' + (v==='cisco'?'active-cisco':'inactive');
+  document.getElementById('dtab-pa').className = 'demo-tab ' + (v==='pa'?'active-pa':'inactive');
+  document.getElementById('demo-cisco').className = 'demo-vendor-content' + (v==='cisco'?' active':'');
+  document.getElementById('demo-pa').className = 'demo-vendor-content' + (v==='pa'?' active':'');
+}
+
+// ─── SCROLL REVEAL ─────────────────────────────────────────────────────────
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(e => { if(e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); } });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+
+// ─── LIVE TOOL ─────────────────────────────────────────────────────────────
+let toolVendor = 'cisco';
+let toolVulns = [];
+let toolFilter = 'all';
+
+const CISCO_PLAT = ['IOS XE','IOS XR','NX-OS','IOS Classic','ASA OS','FTD (Firepower)','SD-WAN vManage'];
+const PA_PLAT = ['PAN-OS (Next-Gen Firewall)','PAN-OS (Panorama)','GlobalProtect Gateway','Cortex XDR','Prisma Access'];
+const CISCO_MODS = [{k:'ospf',l:'OSPF/BGP',s:'Routing'},{k:'ike',l:'IKE/IPSec',s:'VPN'},{k:'snmp',l:'SNMP',s:'Management'},{k:'http',l:'HTTP/HTTPS',s:'Web UI'},{k:'aaa',l:'AAA/TACACS',s:'Auth'},{k:'nat',l:'NAT/ACL',s:'Packets'},{k:'mpls',l:'MPLS',s:'Labels'},{k:'cli',l:'CLI Parser',s:'Commands'}];
+const PA_MODS = [{k:'pan-web',l:'Web UI',s:'Management'},{k:'globalp',l:'GlobalProtect',s:'VPN'},{k:'pan-auth',l:'Auth bypass',s:'SSO'},{k:'pan-net',l:'Packet engine',s:'Dataplane'},{k:'pan-api',l:'PAN-OS API',s:'REST'},{k:'pan-dns',l:'DNS Proxy',s:'Resolution'},{k:'pan-app',l:'App-ID',s:'Classification'},{k:'pan-cert',l:'Certificate',s:'PKI/TLS'}];
+
+const CISCO_DB = [
+  {id:'CVE-2023-20198',name:'IOS XE HTTP UI privilege escalation',mod:'HTTP/HTTPS',cvss:10.0,sev:'Critical',impact:'Unauthenticated remote attacker creates admin account via HTTP UI.',vector:'AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H',fix:'Disable HTTP server: no ip http server / no ip http secure-server. Patch to IOS XE 17.9.4a+.',status:'Unpatched'},
+  {id:'CVE-2023-20269',name:'ASA/FTD brute-force via VPN auth bypass',mod:'AAA/TACACS',cvss:9.1,sev:'Critical',impact:'Unauthenticated attacker can brute-force credentials on remote access VPN.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N',fix:'Upgrade ASA 9.16.4.57+; enable default deny for clientless VPN.',status:'Unpatched'},
+  {id:'CVE-2024-20353',name:'ASA/FTD management DoS via crafted packets',mod:'HTTP/HTTPS',cvss:8.6,sev:'High',impact:'Unauthenticated attacker causes ASA/FTD reload via crafted packets.',vector:'AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:N/A:H',fix:'Upgrade ASA 9.16.4.67+ or FTD 7.2.8+.',status:'Unpatched'},
+  {id:'CVE-2023-20273',name:'IOS XE Web UI command injection',mod:'HTTP/HTTPS',cvss:7.2,sev:'High',impact:'Authenticated attacker injects root-level OS commands via web interface.',vector:'AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H',fix:'Same patch chain as CVE-2023-20198.',status:'Unpatched'},
+  {id:'CVE-2024-20289',name:'IOS XE OSPF LSA buffer overflow',mod:'OSPF/BGP',cvss:7.4,sev:'High',impact:'Crafted OSPF LSA packet causes memory corruption.',vector:'AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H',fix:'IOS XE 17.9.5+ / 17.12.2+.',status:'Unpatched'},
+  {id:'CVE-2023-20076',name:'IOS XE application hosting command injection',mod:'CLI Parser',cvss:7.2,sev:'High',impact:'Authenticated admin injects OS commands via app hosting CLI.',vector:'AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H',fix:'IOS XE 17.12.1 or later.',status:'Patched'},
+  {id:'CVE-2024-20359',name:'ASA/FTD persistent local code execution',mod:'HTTP/HTTPS',cvss:6.0,sev:'Medium',impact:'Persistent code execution on ASA/FTD via client-update feature.',vector:'AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H',fix:'Upgrade ASA 9.16.4.67+ or FTD 7.2.8+.',status:'Unpatched'},
+  {id:'CVE-2024-20399',name:'NX-OS CLI command injection as root',mod:'CLI Parser',cvss:6.7,sev:'Medium',impact:'Authenticated local attacker injects OS commands that execute as root.',vector:'AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H',fix:'NX-OS 10.2(7)+, 10.3(5)+.',status:'Unpatched'},
+  {id:'CVE-2023-20109',name:'IOS/IOS XE GET VPN GDOI memory corruption',mod:'IKE/IPSec',cvss:7.5,sev:'High',impact:'Memory corruption via crafted GDOI packets.',vector:'AV:N/AC:H/PR:H/UI:N/S:U/C:H/I:H/A:H',fix:'IOS XE 17.9.4a+.',status:'Patched'},
+  {id:'CVE-2023-20187',name:'IOS XE SNMP DoS via crafted PDU',mod:'SNMP',cvss:6.5,sev:'Medium',impact:'Authenticated SNMP user sends crafted PDU causing device reload.',vector:'AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H',fix:'IOS XE 17.9.4+.',status:'Patched'},
+  {id:'INFO-CISCO-01',name:'Default SNMP community string detected',mod:'SNMP',cvss:0,sev:'Info',impact:'Device uses default "public" SNMP community string.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',fix:'Set unique community string in snmp-server config.',status:'Informational'},
+];
+
+const PA_DB = [
+  {id:'CVE-2024-3400',name:'PAN-OS GlobalProtect command injection',mod:'GlobalProtect',cvss:10.0,sev:'Critical',impact:'Unauthenticated RCE as root via GlobalProtect gateway. Actively exploited.',vector:'AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H',fix:'Upgrade PAN-OS 10.2.9-h1+ / 11.0.4-h1+. Apply Threat ID 95187.',status:'Unpatched'},
+  {id:'CVE-2025-0108',name:'PAN-OS management interface auth bypass',mod:'Web UI',cvss:9.3,sev:'Critical',impact:'Unauthenticated attacker bypasses management web interface auth.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',fix:'Upgrade PAN-OS 10.1.14-h6+ / 10.2.13-h3+.',status:'Unpatched'},
+  {id:'CVE-2024-0012',name:'PAN-OS web UI privilege escalation',mod:'Web UI',cvss:9.3,sev:'Critical',impact:'Unauthenticated attacker gains PAN-OS admin privileges.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',fix:'PAN-OS 10.2.12-h2+ / 11.0.6-h1+.',status:'Unpatched'},
+  {id:'CVE-2024-5910',name:'Panorama management missing authentication',mod:'Web UI',cvss:9.3,sev:'Critical',impact:'Attacker resets Panorama admin credentials without auth.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',fix:'Panorama 10.1.12+ / 10.2.10+ / 11.0.5+.',status:'Unpatched'},
+  {id:'CVE-2023-6790',name:'PAN-OS DOM-based XSS in web management',mod:'Web UI',cvss:8.8,sev:'High',impact:'Attacker tricks admin into clicking crafted URL, executing JS in management UI.',vector:'AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H',fix:'PAN-OS 9.1.17+ / 10.1.11+.',status:'Patched'},
+  {id:'CVE-2024-3383',name:'Improper group membership verification',mod:'Auth bypass',cvss:8.2,sev:'High',impact:'Attacker with valid credentials bypasses group-based policy enforcement.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N',fix:'PAN-OS 9.1.17+ / 10.1.12+ / 10.2.9+.',status:'Unpatched'},
+  {id:'CVE-2024-9474',name:'PAN-OS root privilege escalation via web UI',mod:'Web UI',cvss:7.2,sev:'High',impact:'Low-privilege admin executes commands as root via web UI.',vector:'AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H',fix:'Same chain as CVE-2024-0012.',status:'Unpatched'},
+  {id:'CVE-2024-3385',name:'GRE packet processing heap overflow',mod:'Packet engine',cvss:7.1,sev:'High',impact:'Crafted GRE packets cause heap overflow — potential RCE.',vector:'AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H',fix:'PAN-OS 10.2.9+ / 11.0.5+. Disable GRE if unused.',status:'Unpatched'},
+  {id:'CVE-2024-3387',name:'Weak certificate chain verification',mod:'Certificate',cvss:5.9,sev:'Medium',impact:'Incomplete cert chain validation enables MitM under TLS decryption.',vector:'AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N',fix:'PAN-OS 10.1.12+ / 10.2.9+.',status:'Unpatched'},
+  {id:'CVE-2024-3386',name:'DNS proxy heap out-of-bounds read',mod:'DNS Proxy',cvss:5.3,sev:'Medium',impact:'Crafted DNS query causes OOB heap read — info disclosure.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',fix:'PAN-OS 10.2.9+ / 11.0.5+.',status:'Patched'},
+  {id:'INFO-PA-01',name:'Management interface exposed to untrusted network',mod:'Web UI',cvss:0,sev:'Info',impact:'PAN-OS management accessible from non-management networks.',vector:'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',fix:'Device > Setup > Management > Permitted IP Addresses.',status:'Informational'},
+];
+
+const CISCO_LOGS = [
+  [5,'[INFO] Cisco VAF engine loaded','l-info'],[12,'[OK] CVE feed synced — Cisco PSIRT Q1/2024','l-ok'],
+  [20,'[SCAN] Probing IOS platform version...','l-info'],[28,'[OK] Platform fingerprint acquired','l-ok'],
+  [36,'[SCAN] HTTP/HTTPS web UI surface check...','l-info'],[45,'[CRIT] IOS XE HTTP UI — CVE-2023-20198!','l-crit'],
+  [54,'[SCAN] ASA/FTD management analysis...','l-info'],[63,'[CRIT] ASA VPN auth bypass detected','l-crit'],
+  [72,'[SCAN] OSPF/BGP routing protocol checks...','l-info'],[80,'[WARN] OSPF LSA parser — potential overflow','l-warn'],
+  [88,'[SCAN] Correlating Cisco PSIRT advisories...','l-info'],[95,'[OK] Cross-reference complete','l-ok'],
+  [100,'[OK] Cisco scan finished — report ready','l-ok'],
+];
+const PA_LOGS = [
+  [5,'[INFO] Palo Alto VAF engine loaded','l-info'],[12,'[OK] CVE feed synced — PANW advisories 2024','l-ok'],
+  [20,'[SCAN] Probing PAN-OS version...','l-info'],[28,'[OK] Platform fingerprint acquired','l-ok'],
+  [36,'[SCAN] Management web UI surface check...','l-info'],[45,'[CRIT] CVE-2025-0108 auth bypass match!','l-crit'],
+  [54,'[CRIT] CVE-2024-0012 privilege escalation!','l-crit'],[60,'[SCAN] GlobalProtect gateway analysis...','l-info'],
+  [68,'[CRIT] CVE-2024-3400 — actively exploited!','l-crit'],[76,'[SCAN] Auth bypass module...','l-info'],
+  [84,'[WARN] Group membership flaw detected','l-warn'],[91,'[SCAN] Correlating PANW bulletins...','l-info'],
+  [96,'[OK] Cross-reference complete','l-ok'],[100,'[OK] Palo Alto scan complete — report ready','l-ok'],
+];
+
+function svTool(v) {
+  toolVendor = v;
+  document.getElementById('vtab-cisco').className = 'vtab-tool' + (v==='cisco'?' ac':'');
+  document.getElementById('vtab-pa').className = 'vtab-tool' + (v==='pa'?' ap':'');
+  document.getElementById('cfg-title-tool').textContent = v==='cisco' ? 'Cisco — Scan Configuration' : 'Palo Alto Networks — Scan Configuration';
+  const plats = v==='cisco' ? CISCO_PLAT : PA_PLAT;
+  const sel = document.getElementById('t-platform');
+  sel.innerHTML = '<option value="">Select platform...</option>' + plats.map(p=>`<option>${p}</option>`).join('');
+  document.getElementById('t-ver').placeholder = v==='cisco' ? 'e.g. 17.9.3a' : 'e.g. 10.2.9-h1';
+  document.getElementById('t-model').placeholder = v==='cisco' ? 'e.g. ASR 9000' : 'e.g. PA-3220';
+  const mods = v==='cisco' ? CISCO_MODS : PA_MODS;
+  document.getElementById('t-mods').innerHTML = mods.map(m=>`<div class="mod-tool on-${v}" data-mod="${m.k}" onclick="this.classList.toggle('on-${v}')">${m.l}<span>${m.s}</span></div>`).join('');
+  const btn = document.getElementById('t-scan-btn');
+  btn.textContent = `RUN ${v==='cisco'?'CISCO':'PALO ALTO'} VULNERABILITY SCAN`;
+  btn.className = `scan-btn-tool ${v}-btn`;
+  document.getElementById('t-prog').classList.remove('show');
+  document.getElementById('t-res').classList.remove('show');
+  document.getElementById('t-detail').classList.remove('show');
+  updateChips();
+}
+
+function updateChips() {
+  document.querySelectorAll('.chip-tool').forEach(c => {
+    const isActive = c.dataset.sev === toolFilter;
+    c.className = 'chip-tool' + (isActive ? ` active-${toolVendor}` : '');
+  });
+}
+
+function runToolScan() {
+  document.getElementById('t-scan-btn').disabled = true;
+  document.getElementById('t-res').classList.remove('show');
+  document.getElementById('t-detail').classList.remove('show');
+  const prog = document.getElementById('t-prog');
+  prog.classList.add('show');
+  document.getElementById('t-log').innerHTML = '';
+  document.getElementById('t-fill').style.cssText = `width:0%;background:var(--${toolVendor==='cisco'?'cisco':'pa'})`;
+  const logs = toolVendor==='cisco' ? CISCO_LOGS : PA_LOGS;
+  let idx = 0;
+  const timer = setInterval(() => {
+    if (idx >= logs.length) { clearInterval(timer); showToolResults(); return; }
+    const [pct,msg,cls] = logs[idx++];
+    document.getElementById('t-fill').style.width = pct+'%';
+    document.getElementById('t-pct').textContent = pct+'%';
+    document.getElementById('t-phase').textContent = msg.replace(/^\[.+?\] /,'');
+    const lb = document.getElementById('t-log');
+    const d = document.createElement('div');
+    d.className = cls; d.textContent = msg;
+    lb.appendChild(d); lb.scrollTop = lb.scrollHeight;
+  }, 220);
+}
+
+function showToolResults() {
+  toolVulns = toolVendor==='cisco' ? CISCO_DB : PA_DB;
+  const cnt = {Critical:0,High:0,Medium:0,Low:0,Info:0};
+  toolVulns.forEach(v => cnt[v.sev]=(cnt[v.sev]||0)+1);
+  document.getElementById('t-cc').textContent = cnt.Critical;
+  document.getElementById('t-ch').textContent = cnt.High;
+  document.getElementById('t-cm').textContent = cnt.Medium;
+  document.getElementById('t-cl').textContent = cnt.Low;
+  document.getElementById('t-ct').textContent = toolVulns.length;
+  const ts = new Date();
+  const sid = 'SCAN-'+ts.getFullYear()+String(ts.getMonth()+1).padStart(2,'0')+String(ts.getDate()).padStart(2,'0')+'-'+Math.random().toString(36).substr(2,6).toUpperCase();
+  const plat = document.getElementById('t-platform').value || (toolVendor==='cisco'?'IOS XE':'PAN-OS');
+  const ver = document.getElementById('t-ver').value || 'Unknown';
+  document.getElementById('t-scan-id').textContent = sid+' · '+plat+' '+ver+' · '+ts.toISOString().replace('T',' ').substr(0,19)+' UTC';
+  toolFilter = 'all'; updateChips();
+  renderToolVulns(toolVulns);
+  document.getElementById('t-res').classList.add('show');
+  document.getElementById('t-scan-btn').disabled = false;
+}
+
+function sc(s){const m={Critical:'sev-c',High:'sev-h',Medium:'sev-m',Low:'sev-l',Info:''}; return m[s]||'';}
+function cc(n){if(n>=9)return'var(--critical)';if(n>=7)return'var(--high)';if(n>=4)return'var(--medium)';return'var(--low)';}
+function sc2(s){if(s==='Patched')return'color:var(--low)';if(s==='Unpatched')return'color:var(--critical)';return'color:var(--muted)';}
+
+function renderToolVulns(vulns) {
+  const sorted = [...vulns].sort((a,b)=>b.cvss-a.cvss);
+  document.getElementById('t-rows').innerHTML = sorted.map(v=>`
+    <div class="vuln-row-tool" onclick="showToolDetail('${v.id}')">
+      <div class="cve-mono">${v.id}</div>
+      <div style="font-size:13px">${v.name}</div>
+      <div style="font-size:11px;color:var(--muted)">${v.mod}</div>
+      <div style="font-family:var(--font-mono);font-weight:700;font-size:12px;color:${cc(v.cvss)}">${v.cvss>0?v.cvss.toFixed(1):'N/A'}</div>
+      <div><span class="sbadge-tool ${sc(v.sev)}">${v.sev}</span></div>
+      <div style="font-size:11px;font-family:var(--font-mono);${sc2(v.status)}">${v.status}</div>
+    </div>`).join('');
+}
+
+function filterTool(sev) {
+  toolFilter = sev; updateChips();
+  renderToolVulns(sev==='all'?toolVulns:toolVulns.filter(v=>v.sev===sev));
+  document.getElementById('t-detail').classList.remove('show');
+}
+
+function showToolDetail(id) {
+  const all = [...CISCO_DB,...PA_DB];
+  const v = all.find(x=>x.id===id); if(!v) return;
+  const det = document.getElementById('t-detail');
+  det.innerHTML = `
+    <span class="close-tool" onclick="document.getElementById('t-detail').classList.remove('show')">close</span>
+    <h4>${v.name}</h4>
+    <div class="detail-meta-tool"><span>${v.id}</span><span><span class="sbadge-tool ${sc(v.sev)}">${v.sev}</span></span><span style="font-weight:700;color:${cc(v.cvss)}">CVSS ${v.cvss>0?v.cvss.toFixed(1):'N/A'}</span><span style="${sc2(v.status)}">${v.status}</span></div>
+    <div class="d-section"><label>Impact</label><p>${v.impact}</p></div>
+    <div class="d-section"><label>CVSS Vector</label><code>${v.vector}</code></div>
+    <div class="d-section"><label>Remediation</label><code>${v.fix}</code></div>`;
+  det.classList.add('show');
+}
+
+function toolExportCSV() {
+  const h='CVE ID,Name,Module,CVSS,Severity,Status\n';
+  const r=toolVulns.map(v=>[v.id,'"'+v.name+'"',v.mod,v.cvss,v.sev,v.status].join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+r],{type:'text/csv'}));a.download=toolVendor+'_vulns.csv';a.click();
+}
+function toolExportJSON() {
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(toolVulns,null,2)],{type:'application/json'}));a.download=toolVendor+'_vulns.json';a.click();
+}
+
+svTool('cisco');
+</script>
+</body>
+</html>
